@@ -12,7 +12,7 @@ python cut_chickensense.py chickensense clips > chickensense.csv
 python evaluate.py chickensense.csv --alert pecking --predictions predictions.csv
 ```
 
-`cut_chickensense.py` cuts a 0.1 s clip around every labeled event, calls pecking events `pecking` and silence, singing and anomaly events `background`, and gives each clip the 15-minute source recording as its group (`--group-by day` is stricter). `score_recordings.py chickensense chickensense.csv` slides the model across the full recordings to count false alerts per hour of continuous audio. See [docs/chickensense-baseline.md](docs/chickensense-baseline.md) for the current numbers. The [Chick Call Dataset](https://zenodo.org/records/6655837) is a second acoustic resource. Check age and recording conditions before transferring results to adult birds.
+`cut_chickensense.py` cuts a 0.1 s clip around every labeled event, calls pecking events `pecking` and silence, singing and anomaly events `background`, and gives each clip the 15-minute source recording as its group (`--group-by day` is stricter). `evaluate.py --model logistic` swaps the class averages for logistic regression with a threshold tuned on other recordings. `score_recordings.py chickensense chickensense.csv --model logistic --max-false-per-hour 1000` slides the model across the full recordings to count false alerts per hour of continuous audio. See [docs/chickensense-baseline.md](docs/chickensense-baseline.md) for the current numbers. The [Chick Call Dataset](https://zenodo.org/records/6655837) is a second acoustic resource. Check age and recording conditions before transferring results to adult birds.
 
 ## Field dataset and first study
 

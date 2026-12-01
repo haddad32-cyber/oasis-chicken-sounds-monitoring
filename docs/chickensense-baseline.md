@@ -43,21 +43,36 @@ Clip benchmark, same 3,286 clips and groups:
 | balanced recall | 0.633 | 0.718 |
 | false alerts (of 1,337 background clips) | 631 | 499 |
 
+## Learned classifier: logistic regression with a tuned threshold
+
+`evaluate.py --model logistic` replaces distance-to-class-average with L2-regularised logistic regression (numpy only, standardised features). For each held-out recording, the alert threshold is picked from out-of-group predictions on the other recordings only (nested leave-one-group-out), so the held-out recording never influences it.
+
+Clip benchmark, same 3,286 clips and 23 groups:
+
+| | centroid, 3 features | centroid, 15 features | logistic, 3 features | logistic, 15 features |
+|---|---:|---:|---:|---:|
+| pecking recall | 0.737 | 0.810 | 0.874 | 0.908 (0.88-0.93) |
+| background recall | 0.528 | 0.627 | 0.476 | 0.805 |
+| balanced recall | 0.633 | 0.718 | 0.675 | 0.856 |
+| false-alert clips (of 1,337) | 631 | 499 | 700 | 261 |
+
+The learned model only pays off with the richer features: it finds which bands and onset measures matter, which a class average cannot.
+
 ## Whole recordings: a real false-alert rate
 
-`score_recordings.py` slides a 0.1 s window every 0.05 s across all 36 files (18 minutes of audio), each time using a model trained only on clips from the other source recordings. Back-to-back peck windows merge into one alert, and an alert that touches no labeled peck counts as false. This assumes the annotators marked every peck in those files.
+`score_recordings.py` slides a 0.1 s window every 0.05 s across all 36 files (18 minutes of audio), each time using a model trained only on clips from the other source recordings. A flagged window that touches a labeled peck is a hit. Flagged windows that touch no peck merge into runs, and each run is one false alert. (An earlier version merged all flagged windows first, which let a model that flags everything look good; all numbers below use the stricter rule.) This assumes the annotators marked every peck in those files. Labeled pecks cover about 16% of the audio.
 
-| | original 3 features | 15 features |
-|---|---:|---:|
-| alerts | 1,522 | 1,776 |
-| false alerts | 398 | 437 |
-| false alerts per hour | 1,327 | 1,457 |
-| per-recording median (range) | 1,140 (0-4,200) | 1,080 (0-4,680) |
-| alerts that touch a real peck | 74% | 75% |
-| labeled pecks touched by an alert | 81% | 83% |
-| share of audio flagged as pecking | 45% | 38% |
+| | false alerts per hour | pecks caught | flagged windows that touch a peck | audio flagged |
+|---|---:|---:|---:|---:|
+| centroid, 3 features | 3,710 | 81% | 48% | 45% |
+| centroid, 15 features | 2,793 | 83% | 58% | 38% |
+| logistic, 15 features, threshold for best balanced recall | 5,057 | 99.6% | 53% | 59% |
+| logistic, 15 features, tuned for at most 2,800 false alerts/h | 2,770 | 95% | 68% | 35% |
+| logistic, 15 features, tuned for at most 1,000/h | 943 | 75% | 84% | 20% |
+| logistic, 15 features, tuned for at most 300/h | 237 | 46% | 93% | 10% |
+| logistic, 15 features, tuned for at most 100/h | 80 | 21% | 95% | 4% |
 
-Labeled pecks cover about 16% of the audio (174 s of 1,080 s), so both versions flag well over twice as much time as there is pecking. On continuous audio the new features flag less time and catch slightly more pecks, but false alerts stay near one every 2.5 seconds. A useful monitor needs a model that learns from many examples (for example logistic regression or a small tree model on these features, or a spectrogram CNN as in the ChickenSense paper) rather than distance to two class averages, and a decision threshold set on a held-out recording.
+Thresholds for the capped rows are chosen on the other recordings' false-alert rate, then applied to the held-out one, so the achieved rates are honest out-of-sample numbers. At the same false-alert rate as the best centroid version, the learned model catches 95% of pecks instead of 83%. It can also be tuned quieter: at about 940 false alerts per hour (one every 4 seconds) it still catches three quarters of pecks. False alerts vary a lot between recordings (per-recording range 0 to 3,900 per hour at the 1,000 cap), so a deployment needs its own calibration recordings.
 
 ## Reproduce
 
@@ -66,6 +81,7 @@ python fetch_chickensense.py chickensense
 python cut_chickensense.py chickensense clips > chickensense.csv
 python evaluate.py chickensense.csv --alert pecking --predictions predictions.csv
 python evaluate.py chickensense.csv --alert pecking --features basic --predictions /dev/null
-python score_recordings.py chickensense chickensense.csv
+python evaluate.py chickensense.csv --alert pecking --model logistic --predictions /dev/null
 python score_recordings.py chickensense chickensense.csv --features basic
+python score_recordings.py chickensense chickensense.csv --model logistic --max-false-per-hour 1000
 ```

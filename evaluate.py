@@ -1,4 +1,8 @@
-"""Evaluate a nearest-centroid classifier, holding out each recording group.
+"""Evaluate a peck classifier, holding out each recording group.
+
+Two models: the original nearest-centroid ("centroid") and an L2-regularised
+logistic regression ("logistic") whose alert threshold is tuned only on
+recordings other than the held-out one (nested leave-one-group-out).
 
 Prints the held-out predictions (optionally to a file) and a summary with class
 counts, the confusion matrix, per-class recall and false alerts per monitored hour.
@@ -41,12 +45,60 @@ def predict(model, x, classes):
     return classes[np.argmin(distance, axis=1)]
 
 
-def leave_one_group_out(x, y, groups, classes):
+def fit_logistic(x, positive, strength=1.0, rounds=50):
+    """Logistic regression on standardised features, fitted by Newton's method."""
+    mean, scale = x.mean(axis=0), x.std(axis=0)
+    scale[scale == 0] = 1
+    z = np.column_stack([np.ones(len(x)), (x - mean) / scale])
+    target = positive.astype(float)
+    weights = np.zeros(z.shape[1])
+    penalty = np.full(z.shape[1], strength)
+    penalty[0] = 0
+    for _ in range(rounds):
+        p = 1 / (1 + np.exp(-np.clip(z @ weights, -30, 30)))
+        gradient = z.T @ (p - target) + penalty * weights
+        hessian = (z.T * (p * (1 - p))) @ z + np.diag(penalty + 1e-9)
+        step = np.linalg.solve(hessian, gradient)
+        weights -= step
+        if np.abs(step).max() < 1e-8:
+            break
+    return mean, scale, weights
+
+
+def probability(model, x):
+    mean, scale, weights = model
+    return 1 / (1 + np.exp(-np.clip(weights[0] + ((x - mean) / scale) @ weights[1:], -30, 30)))
+
+
+def best_threshold(scores, positive):
+    """Threshold that maximises balanced recall of positive vs the rest."""
+    candidates = np.unique(np.quantile(scores, np.linspace(0.01, 0.99, 99)))
+    balanced = [(np.mean(scores[positive] >= t) + np.mean(scores[~positive] < t)) / 2 for t in candidates]
+    return float(candidates[int(np.argmax(balanced))])
+
+
+def tuned_logistic(x, positive, groups):
+    """Fit on all rows; pick the threshold from out-of-group predictions."""
+    scores = np.empty(len(x))
+    for group in np.unique(groups):
+        inner = groups != group
+        scores[~inner] = probability(fit_logistic(x[inner], positive[inner]), x[~inner])
+    return fit_logistic(x, positive), best_threshold(scores, positive)
+
+
+def leave_one_group_out(x, y, groups, classes, model="centroid", alert=None):
     predicted = np.empty(len(y), dtype=object)
+    thresholds = []
+    other = [c for c in classes if c != alert]
     for group in np.unique(groups):
         train = groups != group
-        predicted[~train] = predict(fit(x[train], y[train], classes), x[~train], classes)
-    return predicted
+        if model == "centroid":
+            predicted[~train] = predict(fit(x[train], y[train], classes), x[~train], classes)
+        else:
+            fitted, threshold = tuned_logistic(x[train], y[train] == alert, groups[train])
+            thresholds.append(threshold)
+            predicted[~train] = np.where(probability(fitted, x[~train]) >= threshold, alert, other[0])
+    return predicted, thresholds
 
 
 def select_features(rows, wanted):
@@ -94,6 +146,7 @@ def main():
     parser.add_argument("--alert", help="Label that raises an alert (default: first label alphabetically)")
     parser.add_argument("--predictions", help="Write per-clip predictions here instead of stdout")
     parser.add_argument("--features", help="Comma-separated feature columns, or 'basic' for the original three")
+    parser.add_argument("--model", choices=("centroid", "logistic"), default="centroid")
     parser.add_argument("--bootstrap", type=int, default=1000, help="Group bootstrap rounds (0 to skip)")
     args = parser.parse_args()
 
@@ -113,7 +166,9 @@ def main():
     else:
         seconds = None
 
-    predicted = leave_one_group_out(x, y, groups, classes)
+    if args.model == "logistic" and len(classes) != 2:
+        raise SystemExit("The logistic model needs exactly two labels")
+    predicted, thresholds = leave_one_group_out(x, y, groups, classes, args.model, alert)
 
     stream = open(args.predictions, "w", newline="") if args.predictions else sys.stdout
     out = csv.writer(stream, lineterminator="\n")
@@ -126,6 +181,8 @@ def main():
 
     width = max(len(c) for c in classes) + 2
     print(f"\nFeatures: {', '.join(features)}", file=report)
+    print(f"Model: {args.model}" + (f", alert threshold {min(thresholds):.2f}-{max(thresholds):.2f} "
+          "(tuned without the held-out group)" if thresholds else ""), file=report)
     print(f"Clips: {len(y)} in {len(np.unique(groups))} groups, held out one group at a time", file=report)
     print("\nClass counts (clips / groups):", file=report)
     for c in classes:
