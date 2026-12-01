@@ -13,3 +13,7 @@ Use one short clip per observation with fixed duration and acquisition settings.
 With Python 3.11+ and the packages in requirements.txt, run the command below from this project folder for each clip, using a unique CSV filename. Then run `python evaluate.py clip1.csv clip2.csv clip3.csv clip4.csv` with your labeled files. The evaluator learns class averages from the other sessions and prints a prediction for each held-out clip. Collect each class in multiple sessions. Reserve an entire later enclosure or farm for final testing. Report class counts, confusion matrix, per-class recall and false alerts per monitored hour, with uncertainty estimated across independent enclosures. Save the protocol, feature code version, dataset hashes and split assignments alongside results.
 
 For a larger pilot, keep acquisition on a Raspberry Pi and benchmark a trained model on an NVIDIA Jetson before choosing hardware. A private Cloudflare R2 bucket could archive recordings by hash, with code and versioned protocols in GitHub. For sheep or camels, reuse the recording and evaluation workflow with fresh species-specific observations and independent validation.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
