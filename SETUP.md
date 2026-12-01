@@ -105,7 +105,9 @@ Useful options for `record.py`: `--every 600` records every 10 minutes, `--secon
 2. Copy `features.csv` to your computer and open it in a spreadsheet. Find each clip you watched by its `utc_start` time (UTC, not local time) and type a label in the `label` column, such as `pecking_observed` or `background`. Leave clips you did not watch empty.
 3. Save it as CSV and run `.venv/bin/python evaluate.py features.csv`. You need each label on at least two different days.
 
-The evaluator tests each day against the others and prints what it predicted for each labeled clip. See the README for how to report results.
+The evaluator tests each day against the others and prints a report: how many clips of each label, which ones it mixed up, how often it was right for each label, and false alerts per hour. Add `--predictions predictions.csv` to also save what it predicted for each clip. See the README for how to report results.
+
+If you used an older version of `record.py`, its `features.csv` has fewer columns and recording stops with a message. Rename that file (for example to `features-old.csv`) and start again.
 
 ## 8. Copy recordings off the device
 

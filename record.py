@@ -16,7 +16,12 @@ from pathlib import Path
 
 from monitor import measure, sha256_of
 
-FIELDS = ["sha256", "group", "label", "utc_start", "file", "rms", "crossings_per_second", "clipped_fraction"]
+FIELDS = ["sha256", "group", "label", "utc_start", "file", "rms", "crossings_per_second", "clipped_fraction",
+          "dc_offset", "sample_rate", "duration_s"]
+
+
+class OldLogError(Exception):
+    """features.csv was written by an older version with different columns."""
 
 
 def record_clip(path, device, seconds, rate):
@@ -28,6 +33,12 @@ def record_clip(path, device, seconds, rate):
 
 def append_row(csv_path, row):
     new = not csv_path.exists() or csv_path.stat().st_size == 0
+    if not new:
+        with csv_path.open(newline="", encoding="utf-8") as stream:
+            header = next(csv.reader(stream), [])
+        if header != FIELDS:
+            raise OldLogError(f"{csv_path} has older columns. Rename it (for example to "
+                              "features-old.csv) and start again; old clips can be re-measured with monitor.py.")
     with csv_path.open("a", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=FIELDS, lineterminator="\n")
         if new:
@@ -73,6 +84,9 @@ def main(argv=None, recorder=record_clip, sleep=time.sleep):
         try:
             row = take_one(args, recorder)
             print(f"{row['utc_start']} {row['file']} rms={row['rms']:.4f}", flush=True)
+        except OldLogError as error:
+            print(error, file=sys.stderr, flush=True)
+            return 1
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             print(f"Recording failed: {error}", file=sys.stderr, flush=True)
         taken += 1

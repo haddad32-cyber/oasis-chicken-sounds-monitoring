@@ -70,6 +70,16 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertFalse((self.out / "b" / "features.csv").exists())
 
+    def test_stops_on_log_with_older_columns(self):
+        old = "sha256,group,label,rms\n"
+        (self.out / "b").mkdir()
+        (self.out / "b" / "features.csv").write_text(old)
+        with mock.patch("sys.stderr"):
+            code = record.main(["--site", "b", "--rate", "8000", "--count", "3", "--out", str(self.out)],
+                               recorder=lambda p, *r: write_tone(p, 0.5, 440), sleep=lambda s: None)
+        self.assertEqual(code, 1)
+        self.assertEqual((self.out / "b" / "features.csv").read_text(), old)
+
     def test_stops_when_disk_is_full(self):
         with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=0)), mock.patch("sys.stderr"):
             code = record.main(["--site", "b", "--out", str(self.out)], recorder=None, sleep=lambda s: None)
@@ -96,9 +106,10 @@ class RecordTests(unittest.TestCase):
             writer = csv.DictWriter(stream, fieldnames=record.FIELDS)
             writer.writeheader()
             writer.writerows(rows)
-        result = subprocess.run([sys.executable, str(ROOT / "evaluate.py"), str(csv_path)],
-                                capture_output=True, text=True, check=True)
-        lines = list(csv.reader(result.stdout.splitlines()))[1:]
+        predictions = self.out / "predictions.csv"
+        subprocess.run([sys.executable, str(ROOT / "evaluate.py"), str(csv_path), "--predictions", str(predictions)],
+                       capture_output=True, text=True, check=True)
+        lines = list(csv.reader(predictions.read_text().splitlines()))[1:]
         self.assertEqual(len(lines), 4)
         self.assertTrue(all(observed == predicted for _, _, observed, predicted in lines))
 
