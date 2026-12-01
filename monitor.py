@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 from pathlib import Path
 import wave
 import numpy as np
@@ -26,8 +27,16 @@ def measure(path):
     return {"rms": float(np.sqrt(energy / count)), "crossings_per_second": crossings * rate / count,
             "clipped_fraction": clipped / count}
 
+def sha256_of(path):
+    """SHA-256 of a file, read in chunks (works on Python 3.10, e.g. Jetson JetPack 6)."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 if __name__ == "__main__":
-    import hashlib
     import csv
     import sys
     parser = argparse.ArgumentParser(description="Extract one feature row per recording")
@@ -35,9 +44,7 @@ if __name__ == "__main__":
     parser.add_argument("--group", required=True, help="Farm, enclosure and recording session ID")
     parser.add_argument("--label", default="", help="Independently observed context")
     args = parser.parse_args()
-    with args.recording.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    row = dict(sha256=digest, group=args.group, label=args.label, **measure(args.recording))
+    row = dict(sha256=sha256_of(args.recording), group=args.group, label=args.label, **measure(args.recording))
     writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
     writer.writeheader()
     writer.writerow(row)
