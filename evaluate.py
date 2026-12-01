@@ -16,7 +16,8 @@ for filename in sys.argv[1:]:
             rows.append(row)
 if not rows:
     raise SystemExit("Supply labeled feature CSV files")
-features = [k for k in rows[0] if k not in ("sha256", "group", "label")]
+METADATA = {"sha256", "group", "label", "utc_start", "file"}
+features = [k for k in rows[0] if k not in METADATA]
 x = np.array([[float(row[k]) for k in features] for row in rows])
 y = np.array([row["label"] for row in rows])
 groups = np.array([row["group"] for row in rows])
