@@ -28,17 +28,38 @@ def load(filenames):
     return rows
 
 
+def fit(x, y, classes):
+    """Nearest-centroid model: class means and per-feature scale."""
+    scale = x.std(axis=0)
+    scale[scale == 0] = 1
+    return np.array([x[y == c].mean(axis=0) for c in classes]), scale
+
+
+def predict(model, x, classes):
+    centers, scale = model
+    distance = np.sum(((x[:, None, :] - centers[None]) / scale) ** 2, axis=2)
+    return classes[np.argmin(distance, axis=1)]
+
+
 def leave_one_group_out(x, y, groups, classes):
     predicted = np.empty(len(y), dtype=object)
     for group in np.unique(groups):
         train = groups != group
-        scale = x[train].std(axis=0)
-        scale[scale == 0] = 1
-        centers = np.array([x[train & (y == c)].mean(axis=0) for c in classes])
-        for i in np.flatnonzero(~train):
-            distance = np.sum(((centers - x[i]) / scale) ** 2, axis=1)
-            predicted[i] = classes[np.argmin(distance)]
+        predicted[~train] = predict(fit(x[train], y[train], classes), x[~train], classes)
     return predicted
+
+
+def select_features(rows, wanted):
+    available = [k for k in rows[0] if k not in METADATA]
+    if not wanted:
+        return available
+    if wanted == "basic":
+        wanted = "rms,crossings_per_second,clipped_fraction"
+    names = wanted.split(",")
+    missing = [n for n in names if n not in available]
+    if missing:
+        raise SystemExit(f"Unknown features {missing}; available: {available}")
+    return names
 
 
 def alert_stats(y, predicted, seconds, alert):
@@ -72,11 +93,12 @@ def main():
     parser.add_argument("csv", nargs="+", help="Feature CSV files from monitor.py or cut_chickensense.py")
     parser.add_argument("--alert", help="Label that raises an alert (default: first label alphabetically)")
     parser.add_argument("--predictions", help="Write per-clip predictions here instead of stdout")
+    parser.add_argument("--features", help="Comma-separated feature columns, or 'basic' for the original three")
     parser.add_argument("--bootstrap", type=int, default=1000, help="Group bootstrap rounds (0 to skip)")
     args = parser.parse_args()
 
     rows = load(args.csv)
-    features = [k for k in rows[0] if k not in METADATA]
+    features = select_features(rows, args.features)
     x = np.array([[float(row[k]) for k in features] for row in rows])
     y = np.array([row["label"] for row in rows])
     groups = np.array([row["group"] for row in rows])
