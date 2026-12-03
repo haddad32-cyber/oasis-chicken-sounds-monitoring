@@ -50,7 +50,7 @@ Open Terminal and run these lines one by one:
 ```sh
 sudo apt update
 sudo apt install -y git alsa-utils python3-venv
-git clone https://github.com/haddad32-cyber/oasis-chicken-sounds-monitoring.git
+git clone https://github.com/oasisagritech/oasis-chicken-sounds-monitoring.git
 cd oasis-chicken-sounds-monitoring
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
